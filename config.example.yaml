@@ -1,0 +1,22 @@
+# Copy to config.yaml. Secrets come from environment variables (*_env), never from this file.
+listen: 127.0.0.1:9000
+
+backends:
+  main:
+    url: http://127.0.0.1:8000/v3        # OVMS (any OpenAI-compatible server works)
+    model: qwen3-8b                      # the backend's own model name
+
+# Logical names clients ask for -> backend. Swapping the main model is a change here, not in every client.
+models:
+  default: main
+default_model: default
+
+# Clients identify themselves with a bearer token (their "API key"). Unknown or missing key = "anonymous".
+clients:
+  discord: {key_env: GW_KEY_DISCORD, priority: interactive}
+  cli:     {key_env: GW_KEY_CLI,     priority: interactive}
+  cron:    {key_env: GW_KEY_CRON,    priority: background}
+
+records:
+  dir: records                           # one JSON line per request, one file per UTC day; local only
+  keep_days: 7

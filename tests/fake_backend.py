@@ -1,0 +1,46 @@
+"""A fake OpenAI-compatible backend for tests: streams SSE with delays, reports usage, and can fail on demand."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+from aiohttp import web
+
+
+def make_backend(model: str = "real-model", delay: float = 0.0) -> web.Application:
+    app = web.Application()
+    app["seen"] = []          # request bodies received
+    app["state"] = {"mode": "ok"}   # ok | error500 | drop_mid_stream | models_down (mutable after start)
+
+    async def models(request):
+        if app["state"]["mode"] == "models_down":
+            return web.Response(status=503)
+        return web.json_response({"object": "list", "data": [{"id": model}]})
+
+    async def chat(request):
+        body = await request.json()
+        app["seen"].append(body)
+        if app["state"]["mode"] == "error500":
+            return web.json_response({"error": {"message": "boom"}}, status=500)
+        usage = {"prompt_tokens": 120, "completion_tokens": 3, "total_tokens": 123,
+                 "prompt_tokens_details": {"cached_tokens": 100}}
+        if not body.get("stream"):
+            return web.json_response({"id": "x", "object": "chat.completion", "model": model, "usage": usage,
+                                      "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi there"}}]})
+        resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await resp.prepare(request)
+        for i, word in enumerate(["hi", " there", "!"]):
+            await asyncio.sleep(delay)
+            await resp.write(b"data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": word}}]}).encode() + b"\n\n")
+            if app["state"]["mode"] == "drop_mid_stream" and i == 0:
+                request.transport.close()
+                return resp
+        if (body.get("stream_options") or {}).get("include_usage"):
+            await resp.write(b"data: " + json.dumps({"choices": [], "usage": usage}).encode() + b"\n\n")
+        await resp.write(b"data: [DONE]\n\n")
+        await resp.write_eof()
+        return resp
+
+    app.router.add_get("/v3/models", models)
+    app.router.add_post("/v3/chat/completions", chat)
+    return app
