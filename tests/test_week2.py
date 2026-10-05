@@ -71,7 +71,7 @@ def test_rewrite_leaves_other_shapes_unchanged(tmp_path, body):
 async def setup(aiohttp_server, aiohttp_client, tmp_path, monkeypatch):
     monkeypatch.setenv("GW_K1", "k-discord")
     monkeypatch.setenv("GW_K2", "k-aux")
-    backend = await aiohttp_server(make_backend(delay=0.05))
+    backend = await aiohttp_server(make_backend(delay=0.05, also=("small-model",)))   # serves both backends' models
     gw = await aiohttp_client(make_app(cfg(tmp_path, str(backend.make_url("/v3"))), health_interval=0.05))
     return gw, backend
 
@@ -164,6 +164,7 @@ async def test_background_waits_while_interactive_streams(setup):
     # aux goes to the "small" backend, which has its own gate: it must NOT wait
     r = await gw.post("/v1/chat/completions", json=body(), headers={"Authorization": "Bearer k-aux"})
     await r.read()
+    assert r.status == 200
     await (await interactive).read()
     recs = {r["client"]: r for r in gw.app[RECORDS].last(2)}
     assert recs["aux"]["queue_wait_s"] < 0.05

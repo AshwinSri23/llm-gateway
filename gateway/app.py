@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
+import signal
 import time
 import copy
 import uuid
@@ -14,17 +16,26 @@ from aiohttp import web
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from . import rewrite
-from .config import Config, Model
+from .config import Config, ConfigError, Model, load
 from .health import Health
 from .metrics import Metrics
 from .queue import PriorityGate
 from .records import Records
 from .stream import StreamObserver
 
-CFG, METRICS, RECORDS, HEALTH, SESSION, GATES = (web.AppKey(n, t) for n, t in
-    (("cfg", Config), ("metrics", Metrics), ("records", Records), ("health", Health), ("session", aiohttp.ClientSession),
+class Live:
+    """The current configuration. A holder, so a reload can swap it while the app is running."""
+
+    def __init__(self, cfg: Config, path: str | None) -> None:
+        self.cfg, self.path = cfg, path
+
+
+LIVE, METRICS, RECORDS, HEALTH, SESSION, GATES = (web.AppKey(n, t) for n, t in
+    (("live", Live), ("metrics", Metrics), ("records", Records), ("health", Health), ("session", aiohttp.ClientSession),
      ("gates", dict)))
 THINK_PREFIX = "/think"
+log = logging.getLogger("gateway")
+NOT_READY = (404, 503)   # from a backend whose model name the gateway configured, these mean "still loading"
 HOP_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding"}
 
 
@@ -84,7 +95,7 @@ def resolve_model(cfg: Config, requested: str | None) -> str | None:
 async def chat_completions(request: web.Request) -> web.StreamResponse:
     t_in = time.monotonic()
     app = request.app
-    cfg, metrics = app[CFG], app[METRICS]
+    cfg, metrics = app[LIVE].cfg, app[METRICS]
     try:
         body = json.loads(await request.read())
         if not isinstance(body, dict):
@@ -114,49 +125,67 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
            "messages": len(body.get("messages") or []), "rewrite": rewritten}
     obs = StreamObserver(streaming)
     outcome, status = "ok", None
-    headers = {"Content-Type": "application/json"}
-    if backend.api_key:
-        headers["Authorization"] = f"Bearer {backend.api_key}"
     resp: web.StreamResponse | None = None
-    gate: PriorityGate = app[GATES][backend.name]
+    t_ready = time.monotonic()
+    rec.update(queue_wait_s=0.0, overhead_ms=None)
     try:
-        t_queued = time.monotonic()
-        await gate.acquire(client.priority)
-    except asyncio.CancelledError:
-        metrics.requests.labels(*labels, "client_disconnected").inc()
+        for attempt in range(2):               # one retry, only if nothing has reached the client yet
+            target, info = await pick_backend(app, backend)
+            rec.update(info)
+            if target is None:
+                outcome, status = "backend_down", 503
+                resp = error(503, f"backend {backend.name!r} is down and did not come back within "
+                                  f"{cfg.wait_for_backend_s:.0f} s", "backend_unavailable")
+                break
+            upstream_body["model"] = target.model
+            rec["backend"] = target.name
+            headers = {"Content-Type": "application/json"}
+            if target.api_key:
+                headers["Authorization"] = f"Bearer {target.api_key}"
+            gate: PriorityGate = app[GATES][target.name]
+            t_queued = time.monotonic()
+            async with gate.slot(client.priority):
+                t_admitted = time.monotonic()
+                metrics.queue_wait.labels(client.priority, target.name).observe(t_admitted - t_queued)
+                rec["queue_wait_s"] = round(rec["queue_wait_s"] + t_admitted - t_queued, 4)
+                try:
+                    overhead = (t_ready - t_in) + (time.monotonic() - t_admitted)   # time in the gateway itself
+                    metrics.overhead.observe(overhead)
+                    rec["overhead_ms"] = round(overhead * 1000, 3)
+                    async with app[SESSION].post(f"{target.url}/chat/completions", data=json.dumps(upstream_body),
+                                                 headers=headers) as up:
+                        status = up.status
+                        if up.status in NOT_READY and attempt == 0:
+                            # the server is up but its model is not loaded yet (restart, model swap): wait and retry
+                            await up.read()
+                            app[HEALTH].mark_failed(target.name)
+                            rec.setdefault("retries", []).append({"backend": target.name, "error": f"HTTP {up.status}"})
+                            continue
+                        if up.status >= 400:
+                            outcome = f"backend_{up.status}"
+                        resp = web.StreamResponse(status=up.status, headers={k: v for k, v in up.headers.items()
+                                                                              if k.lower() not in HOP_HEADERS})
+                        await resp.prepare(request)
+                        async for chunk in up.content.iter_any():
+                            obs.feed(chunk)
+                            await resp.write(chunk)
+                        await resp.write_eof()
+                    break
+                except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, asyncio.TimeoutError) as e:
+                    if resp is not None and resp.prepared:
+                        outcome = "backend_dropped"          # mid-stream: the client already has part of an answer
+                        break
+                    resp = None
+                    app[HEALTH].mark_failed(target.name)
+                    rec.setdefault("retries", []).append({"backend": target.name, "error": e.__class__.__name__})
+                    if attempt == 1:
+                        outcome, status = "backend_unreachable", 502
+                        resp = error(502, f"backend {target.name!r} unreachable: {e.__class__.__name__}",
+                                     "backend_unreachable")
+    except (ConnectionResetError, asyncio.CancelledError):
+        outcome = "client_disconnected"
         raise
-    t_admitted = time.monotonic()
-    metrics.queue_wait.labels(client.priority, backend.name).observe(t_admitted - t_queued)
-    rec["queue_wait_s"] = round(t_admitted - t_queued, 4)
-    try:
-        t_sent = time.monotonic()
-        overhead = (t_queued - t_in) + (t_sent - t_admitted)       # time in the gateway, excluding queueing
-        metrics.overhead.observe(overhead)
-        rec["overhead_ms"] = round(overhead * 1000, 3)
-        async with app[SESSION].post(f"{backend.url}/chat/completions", data=json.dumps(upstream_body),
-                                     headers=headers) as up:
-            status = up.status
-            if up.status >= 400:
-                outcome = f"backend_{up.status}"
-            resp = web.StreamResponse(status=up.status, headers={k: v for k, v in up.headers.items()
-                                                                  if k.lower() not in HOP_HEADERS})
-            await resp.prepare(request)
-            try:
-                async for chunk in up.content.iter_any():
-                    obs.feed(chunk)
-                    await resp.write(chunk)
-                await resp.write_eof()
-            except (ConnectionResetError, asyncio.CancelledError):
-                outcome = "client_disconnected"
-                raise
-    except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, asyncio.TimeoutError) as e:
-        if resp is None:                       # nothing sent to the client yet: a clean error is still possible
-            outcome, status = "backend_unreachable", 502
-            resp = error(502, f"backend {backend.name!r} unreachable: {e.__class__.__name__}", "backend_unreachable")
-        else:
-            outcome = "backend_dropped"        # mid-stream: the client already has part of an answer
     finally:
-        gate.release()
         obs.finish()
         t_end = time.monotonic()
         usage = obs.usage
@@ -165,6 +194,8 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
             metrics.ttft.labels(*labels).observe(obs.first_token_at - t_in)
         metrics.duration.labels(*labels).observe(t_end - t_in)
         metrics.requests.labels(*labels, outcome).inc()
+        if rec.get("fallback_from"):
+            metrics.fallbacks.labels(rec["fallback_from"], rec["backend"]).inc()
         for counter, value in ((metrics.prompt_tokens, usage.get("prompt_tokens")), (metrics.cached_tokens, cached),
                                (metrics.completion_tokens, usage.get("completion_tokens"))):
             if value:
@@ -177,8 +208,22 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     return resp
 
 
+async def pick_backend(app: web.Application, backend) -> tuple:
+    """The backend to send to now: itself if up, else its fallback if that is up, else wait for it to come back
+    (a restart or model swap) for up to wait_for_backend_s. Returns (backend or None, info for the record)."""
+    cfg, health = app[LIVE].cfg, app[HEALTH]
+    if health.is_up(backend.name):
+        return backend, {}
+    fb = cfg.backends.get(backend.fallback) if backend.fallback else None
+    if fb is not None and health.is_up(fb.name):
+        return fb, {"fallback_from": backend.name}
+    t0 = time.monotonic()
+    ok = await health.wait_up(backend.name, cfg.wait_for_backend_s)
+    return (backend if ok else None), {"waited_for_backend_s": round(time.monotonic() - t0, 3)}
+
+
 async def list_models(request: web.Request) -> web.Response:
-    cfg = request.app[CFG]
+    cfg = request.app[LIVE].cfg
     return web.json_response({"object": "list", "data": [
         {"id": m.name, "object": "model", "owned_by": "gateway", "backend": m.backend} for m in cfg.models.values()]})
 
@@ -201,9 +246,32 @@ async def recent_requests(request: web.Request) -> web.Response:
     return web.json_response(request.app[RECORDS].last(n))
 
 
-def make_app(cfg: Config, health_interval: float = 2.0) -> web.Application:
+def reload(app: web.Application) -> bool:
+    """Re-read the config file. A bad file is logged and ignored; the running config stays. Requests in flight keep
+    the config they started with. New backends get a queue and health state; removed ones stop being polled."""
+    live = app[LIVE]
+    if not live.path:
+        return False
+    try:
+        new = load(live.path)
+    except (OSError, ConfigError) as e:
+        log.error("config reload failed, keeping the current config: %s", e)
+        return False
+    gates = app[GATES]
+    for name, b in new.backends.items():
+        if name in gates:
+            gates[name].slots = b.max_concurrency      # waiters and in-flight requests carry over
+        else:
+            gates[name] = PriorityGate(b.max_concurrency)
+    app[HEALTH].set_backends(new.backends)
+    live.cfg = new
+    log.info("config reloaded from %s", live.path)
+    return True
+
+
+def make_app(cfg: Config, health_interval: float = 2.0, config_path: str | None = None) -> web.Application:
     app = web.Application(client_max_size=64 * 1024 * 1024)       # agent prompts with tool schemas are large
-    app[CFG] = cfg
+    app[LIVE] = Live(cfg, config_path)
     app[METRICS] = Metrics()
     app[RECORDS] = Records(cfg.records_dir, cfg.records_keep_days)
     app[HEALTH] = Health(cfg.backends, app[METRICS], interval=health_interval)
@@ -214,6 +282,9 @@ def make_app(cfg: Config, health_interval: float = 2.0) -> web.Application:
         app[SESSION] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=5),
                                              auto_decompress=False)
         poller = asyncio.create_task(app[HEALTH].run(app[SESSION]))
+        if config_path:
+            with contextlib.suppress(NotImplementedError, RuntimeError):     # no signals on some platforms / threads
+                asyncio.get_running_loop().add_signal_handler(signal.SIGHUP, reload, app)
         yield
         poller.cancel()
         with contextlib.suppress(asyncio.CancelledError):

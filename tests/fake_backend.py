@@ -7,18 +7,25 @@ import json
 from aiohttp import web
 
 
-def make_backend(model: str = "real-model", delay: float = 0.0) -> web.Application:
+def make_backend(model: str = "real-model", delay: float = 0.0, also: tuple[str, ...] = ()) -> web.Application:
     app = web.Application()
     app["seen"] = []          # request bodies received
-    app["state"] = {"mode": "ok"}   # ok | error500 | drop_mid_stream | models_down (mutable after start)
+    app["state"] = {"mode": "ok"}   # ok | error500 | drop_mid_stream | models_down | down | loading
 
     async def models(request):
-        if app["state"]["mode"] == "models_down":
+        if app["state"]["mode"] in ("models_down", "down"):
             return web.Response(status=503)
-        return web.json_response({"object": "list", "data": [{"id": model}]})
+        if app["state"]["mode"] == "loading":         # port up, model not loaded yet (what OVMS does at start)
+            return web.json_response({"object": "list", "data": []})
+        return web.json_response({"object": "list", "data": [{"id": m} for m in (model, *also)]})
 
     async def chat(request):
         body = await request.json()
+        if app["state"]["mode"] == "down":            # like a restarting server: the connection just closes
+            request.transport.close()
+            return web.Response()
+        if app["state"]["mode"] == "loading":
+            return web.json_response({"error": {"message": f"Model with requested name is not found"}}, status=404)
         app["seen"].append(body)
         if app["state"]["mode"] == "error500":
             return web.json_response({"error": {"message": "boom"}}, status=500)

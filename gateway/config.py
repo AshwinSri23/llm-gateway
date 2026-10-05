@@ -22,6 +22,7 @@ class Backend:
     model: str                    # the backend's own model name
     api_key: str | None = None    # read from api_key_env, never written in the file
     max_concurrency: int = 1      # requests in flight at once; more wait in the priority queue
+    fallback: str | None = None   # backend to use while this one is down (None = wait for it to come back)
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class Config:
     routes: tuple[Route, ...] = ()
     records_dir: Path = Path("records")
     records_keep_days: int = 7
+    wait_for_backend_s: float = 120.0   # how long a request waits for a down backend (restart, model swap)
 
     def client(self, key: str | None) -> Client:
         if key:
@@ -100,7 +102,7 @@ def parse(raw: dict) -> Config:
     try:
         host, port = str(raw.get("listen", "127.0.0.1:9000")).rsplit(":", 1)
         backends = {n: Backend(n, b["url"].rstrip("/"), b["model"], _env(b.get("api_key_env")),
-                               int(b.get("max_concurrency", 1)))
+                               int(b.get("max_concurrency", 1)), b.get("fallback"))
                     for n, b in (raw.get("backends") or {}).items()}
         models = {n: _model(n, m) for n, m in (raw.get("models") or {n: n for n in backends}).items()}
         rewrites = {n: RewriteProfile(n, tuple(re.compile(p, re.M) for p in r.get("volatile_tail") or ()))
@@ -110,7 +112,8 @@ def parse(raw: dict) -> Config:
         routes = tuple(_route(r) for r in raw.get("routes") or ())
         rec = raw.get("records") or {}
         cfg = Config(host, int(port), backends, models, raw.get("default_model") or next(iter(models), ""),
-                     clients, rewrites, routes, Path(rec.get("dir", "records")), int(rec.get("keep_days", 7)))
+                     clients, rewrites, routes, Path(rec.get("dir", "records")), int(rec.get("keep_days", 7)),
+                     float((raw.get("availability") or {}).get("wait_for_backend_s", 120)))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as e:
         raise ConfigError(f"invalid config: {e!r}") from e
     if not cfg.backends:
@@ -118,6 +121,8 @@ def parse(raw: dict) -> Config:
     for b in cfg.backends.values():
         if b.max_concurrency < 1:
             raise ConfigError(f"backend {b.name!r}: max_concurrency must be at least 1")
+        if b.fallback is not None and (b.fallback not in cfg.backends or b.fallback == b.name):
+            raise ConfigError(f"backend {b.name!r}: fallback must be another configured backend")
     for m in cfg.models.values():
         if m.backend not in cfg.backends:
             raise ConfigError(f"model {m.name!r} points at unknown backend {m.backend!r}")

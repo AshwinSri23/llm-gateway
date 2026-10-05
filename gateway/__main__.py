@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 
+import logging
+
 from aiohttp import web
 
 from .app import make_app
@@ -13,8 +15,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="gateway")
     ap.add_argument("--config", default="config.yaml")
     a = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = load(a.config)
-    web.run_app(make_app(cfg), host=cfg.listen_host, port=cfg.listen_port, access_log=None)
+    web.run_app(make_app(cfg, config_path=a.config), host=cfg.listen_host, port=cfg.listen_port, access_log=None,
+                print=None)
 
 
 if __name__ == "__main__":

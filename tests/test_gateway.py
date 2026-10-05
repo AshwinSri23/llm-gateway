@@ -81,11 +81,13 @@ async def test_mid_stream_drop_is_recorded(gw, backend):
     assert gw.app[RECORDS].last(1)[0]["outcome"] == "backend_dropped"
 
 
-async def test_unreachable_backend_is_502(aiohttp_client, tmp_path):
-    gw = await aiohttp_client(make_app(config(tmp_path, "http://127.0.0.1:9/v3"), health_interval=0.05))
+async def test_backend_that_stays_down_is_503_after_waiting(aiohttp_client, tmp_path):
+    cfg = config(tmp_path, "http://127.0.0.1:9/v3", availability={"wait_for_backend_s": 0.3})
+    gw = await aiohttp_client(make_app(cfg, health_interval=0.05))
     r = await gw.post("/v1/chat/completions", json=chat_body())
-    assert r.status == 502 and (await r.json())["error"]["type"] == "backend_unreachable"
-    assert gw.app[RECORDS].last(1)[0]["outcome"] == "backend_unreachable"
+    assert r.status == 503 and (await r.json())["error"]["type"] == "backend_unavailable"
+    rec = gw.app[RECORDS].last(1)[0]
+    assert rec["outcome"] == "backend_down" and rec["waited_for_backend_s"] >= 0.25
 
 
 async def test_metrics_models_and_health(gw):

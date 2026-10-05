@@ -6,6 +6,7 @@ backends:
     url: http://127.0.0.1:8000/v3        # OVMS (any OpenAI-compatible server works)
     model: gemma-4-26b-a4b               # the backend's own model name
     max_concurrency: 1                   # one GPU: one request at a time, the rest wait interactive-first
+    # fallback: cloud                    # optional: another backend to use while this one is down
 
 # Logical names clients ask for. Swapping the served model is a change here, not in every client.
 models:
@@ -30,6 +31,9 @@ clients:
 # in the message or an X-Gateway-Think: 1 header.
 routes:
   - {match: {think: true}, model: think}
+
+availability:
+  wait_for_backend_s: 120                # wait out a restart or model swap (with no fallback) instead of failing
 
 records:
   dir: records                           # one JSON line per request, one file per UTC day; local only

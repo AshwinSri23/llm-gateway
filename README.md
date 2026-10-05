@@ -3,9 +3,9 @@
 An OpenAI-compatible gateway between personal AI agents (e.g. Hermes on Discord, a CLI, cron jobs) and self-hosted
 model servers. It streams every response through unchanged and records what happened to each request.
 
-**Status: week 2 of 3** (see the design doc). Done: streaming proxy, client identification, per-request records,
-Prometheus metrics, health checks, cache-aware prompt rewriting, routing (including on-demand thinking), an
-interactive-first queue, and replay. Next: fallback when a backend is down.
+Features: streaming passthrough, client identification, per-request records, Prometheus metrics, cache-aware prompt
+rewriting, routing (including on-demand thinking), an interactive-first queue, replay of recorded traffic, and
+availability during backend restarts (wait or fall back), with config reload on `SIGHUP`.
 
 ## Result: cache-aware prompt layout
 Local chat templates put the system prompt *before* the tool schemas, and agents end their system prompt with text
@@ -41,6 +41,19 @@ Point a client at `http://127.0.0.1:9000/v1` with model `default` and its client
 | `GET /metrics` | Prometheus: time to first token, request time, gateway overhead, tokens, cached tokens, backend up |
 | `GET /healthz` | gateway and backend state |
 | `GET /admin/requests?last=N` | recent request records (localhost only) |
+
+## Result: no failed requests across a model-server restart
+A request every 2 s for 100 s through the gateway, with the model server (OVMS, Gemma 4 26B-A4B) restarted at
+t = 10 s (`experiments/restart_check.py`): **0 of 37 requests failed**; the one request sent during the restart
+waited 28.6 s and then succeeded. The first run of this check found a real bug: a model server's HTTP port comes up
+before its model is loaded (OVMS answers `/models` with an empty list and chat with 404), so "port answers" is not
+"ready". Health now requires the backend's model to be listed, and a 404/503 before any streaming is retried once
+after waiting.
+
+**Availability.** Backends are polled every 2 s and count as up only when their model is listed. A request for a
+backend that is down goes to its `fallback` backend if one is configured and up; otherwise it waits up to
+`availability.wait_for_backend_s` for the backend to come back. A connection failure, or a 404/503 before any byte has
+reached the client, is retried once the same way. A response that already started streaming is never retried.
 
 **Routing.** Clients ask for logical models (`default`, `think`); routes pick the model from the client, whether
 the request has tools, and whether thinking was asked for (a leading `/think` in the message, which is stripped, or
