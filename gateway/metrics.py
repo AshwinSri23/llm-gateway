@@ -19,4 +19,6 @@ class Metrics:
         self.prompt_tokens = Counter("gw_prompt_tokens", "Prompt tokens reported by backends", LABELS, registry=r)
         self.cached_tokens = Counter("gw_cached_tokens", "Prompt tokens served from the prefix cache", LABELS, registry=r)
         self.completion_tokens = Counter("gw_completion_tokens", "Completion tokens reported by backends", LABELS, registry=r)
+        self.queue_wait = Histogram("gw_queue_wait_seconds", "Time waiting for a backend slot", ("priority", "backend"),
+                                    buckets=LATENCY, registry=r)
         self.backend_up = Gauge("gw_backend_up", "1 if the backend passed its health checks", ("backend",), registry=r)

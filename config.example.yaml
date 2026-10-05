@@ -4,18 +4,32 @@ listen: 127.0.0.1:9000
 backends:
   main:
     url: http://127.0.0.1:8000/v3        # OVMS (any OpenAI-compatible server works)
-    model: qwen3-8b                      # the backend's own model name
+    model: gemma-4-26b-a4b               # the backend's own model name
+    max_concurrency: 1                   # one GPU: one request at a time, the rest wait interactive-first
 
-# Logical names clients ask for -> backend. Swapping the main model is a change here, not in every client.
+# Logical names clients ask for. Swapping the served model is a change here, not in every client.
 models:
-  default: main
+  default: {backend: main, thinking: false}
+  think:   {backend: main, thinking: true}
 default_model: default
+
+# Where a client's system prompt turns volatile (memory, profile, date). That tail is moved after the tool schemas
+# so the stable part stays cached. These markers match Hermes Agent's prompt layout.
+rewrite:
+  hermes:
+    volatile_tail: ['^═{46}\n(?:MEMORY|USER PROFILE) \(', '^Conversation started: ']
 
 # Clients identify themselves with a bearer token (their "API key"). Unknown or missing key = "anonymous".
 clients:
-  discord: {key_env: GW_KEY_DISCORD, priority: interactive}
-  cli:     {key_env: GW_KEY_CLI,     priority: interactive}
-  cron:    {key_env: GW_KEY_CRON,    priority: background}
+  discord:    {key_env: GW_KEY_DISCORD, priority: interactive, rewrite: hermes}
+  cli:        {key_env: GW_KEY_CLI,     priority: interactive, rewrite: hermes}
+  hermes-aux: {key_env: GW_KEY_AUX,     priority: background}   # Hermes's auxiliary tasks (titles, summaries)
+  cron:       {key_env: GW_KEY_CRON,    priority: background, rewrite: hermes}
+
+# First match wins; no match = the model the client asked for. Thinking is asked for with a leading "/think"
+# in the message or an X-Gateway-Think: 1 header.
+routes:
+  - {match: {think: true}, model: think}
 
 records:
   dir: records                           # one JSON line per request, one file per UTC day; local only

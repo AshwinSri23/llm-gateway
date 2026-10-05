@@ -1,0 +1,143 @@
+{
+ "tools": 18,
+ "median_ttft_s": {
+  "off/cold": 19.813499999999998,
+  "off/same": 0.32999999999999996,
+  "off/memory": 17.118499999999997,
+  "off/date": 16.576999999999998,
+  "rewrite/cold": 19.684,
+  "rewrite/same": 0.2245,
+  "rewrite/memory": 1.188,
+  "rewrite/date": 0.577
+ },
+ "rows": [
+  {
+   "round": 0,
+   "layout": "off",
+   "kind": "cold",
+   "status": 200,
+   "ttft_s": 19.63,
+   "total_s": 19.811
+  },
+  {
+   "round": 0,
+   "layout": "off",
+   "kind": "same",
+   "status": 200,
+   "ttft_s": 0.348,
+   "total_s": 0.567
+  },
+  {
+   "round": 0,
+   "layout": "off",
+   "kind": "memory",
+   "status": 200,
+   "ttft_s": 17.125,
+   "total_s": 17.31
+  },
+  {
+   "round": 0,
+   "layout": "off",
+   "kind": "date",
+   "status": 200,
+   "ttft_s": 16.464,
+   "total_s": 16.688
+  },
+  {
+   "round": 0,
+   "layout": "rewrite",
+   "kind": "cold",
+   "status": 200,
+   "ttft_s": 19.821,
+   "total_s": 20.043
+  },
+  {
+   "round": 0,
+   "layout": "rewrite",
+   "kind": "same",
+   "status": 200,
+   "ttft_s": 0.248,
+   "total_s": 0.473
+  },
+  {
+   "round": 0,
+   "layout": "rewrite",
+   "kind": "memory",
+   "status": 200,
+   "ttft_s": 1.244,
+   "total_s": 1.429
+  },
+  {
+   "round": 0,
+   "layout": "rewrite",
+   "kind": "date",
+   "status": 200,
+   "ttft_s": 0.709,
+   "total_s": 0.933
+  },
+  {
+   "round": 1,
+   "layout": "off",
+   "kind": "cold",
+   "status": 200,
+   "ttft_s": 19.997,
+   "total_s": 20.185
+  },
+  {
+   "round": 1,
+   "layout": "off",
+   "kind": "same",
+   "status": 200,
+   "ttft_s": 0.312,
+   "total_s": 0.536
+  },
+  {
+   "round": 1,
+   "layout": "off",
+   "kind": "memory",
+   "status": 200,
+   "ttft_s": 17.112,
+   "total_s": 17.3
+  },
+  {
+   "round": 1,
+   "layout": "off",
+   "kind": "date",
+   "status": 200,
+   "ttft_s": 16.69,
+   "total_s": 16.913
+  },
+  {
+   "round": 1,
+   "layout": "rewrite",
+   "kind": "cold",
+   "status": 200,
+   "ttft_s": 19.547,
+   "total_s": 19.771
+  },
+  {
+   "round": 1,
+   "layout": "rewrite",
+   "kind": "same",
+   "status": 200,
+   "ttft_s": 0.201,
+   "total_s": 0.425
+  },
+  {
+   "round": 1,
+   "layout": "rewrite",
+   "kind": "memory",
+   "status": 200,
+   "ttft_s": 1.132,
+   "total_s": 1.358
+  },
+  {
+   "round": 1,
+   "layout": "rewrite",
+   "kind": "date",
+   "status": 200,
+   "ttft_s": 0.445,
+   "total_s": 0.633
+  }
+ ]
+}
