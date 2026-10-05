@@ -71,6 +71,9 @@ class Config:
     records_dir: Path = Path("records")
     records_keep_days: int = 7
     wait_for_backend_s: float = 120.0   # how long a request waits for a down backend (restart, model swap)
+    # message prefixes that ask for thinking on one turn; stripped before sending. Some clients (e.g. Hermes on
+    # Discord) treat any message starting with "/" as their own command, so non-slash forms are needed too.
+    think_prefixes: tuple[str, ...] = ("/think", "think:", "!think")
 
     def client(self, key: str | None) -> Client:
         if key:
@@ -113,7 +116,8 @@ def parse(raw: dict) -> Config:
         rec = raw.get("records") or {}
         cfg = Config(host, int(port), backends, models, raw.get("default_model") or next(iter(models), ""),
                      clients, rewrites, routes, Path(rec.get("dir", "records")), int(rec.get("keep_days", 7)),
-                     float((raw.get("availability") or {}).get("wait_for_backend_s", 120)))
+                     float((raw.get("availability") or {}).get("wait_for_backend_s", 120)),
+                     tuple(raw.get("think_prefixes") or ("/think", "think:", "!think")))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as e:
         raise ConfigError(f"invalid config: {e!r}") from e
     if not cfg.backends:
@@ -126,6 +130,8 @@ def parse(raw: dict) -> Config:
     for m in cfg.models.values():
         if m.backend not in cfg.backends:
             raise ConfigError(f"model {m.name!r} points at unknown backend {m.backend!r}")
+    if not all(isinstance(x, str) and x.strip() for x in cfg.think_prefixes):
+        raise ConfigError("think_prefixes must be non-empty strings")
     if cfg.default_model not in cfg.models:
         raise ConfigError(f"default_model {cfg.default_model!r} is not in models")
     for c in cfg.clients.values():

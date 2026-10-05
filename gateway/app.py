@@ -33,7 +33,6 @@ class Live:
 LIVE, METRICS, RECORDS, HEALTH, SESSION, GATES = (web.AppKey(n, t) for n, t in
     (("live", Live), ("metrics", Metrics), ("records", Records), ("health", Health), ("session", aiohttp.ClientSession),
      ("gates", dict)))
-THINK_PREFIX = "/think"
 log = logging.getLogger("gateway")
 NOT_READY = (404, 503)   # from a backend whose model name the gateway configured, these mean "still loading"
 HOP_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding"}
@@ -50,9 +49,9 @@ def bearer(request: web.Request) -> str | None:
     return auth[7:].strip() or None
 
 
-def wants_thinking(request: web.Request, body: dict) -> bool:
-    """Thinking is asked for by header, by a leading "/think" in the last user message (stripped), or explicitly in
-    chat_template_kwargs."""
+def wants_thinking(request: web.Request, body: dict, prefixes: tuple[str, ...]) -> bool:
+    """Thinking is asked for by header, by a configured prefix on the last user message (e.g. "think:", matched
+    case-insensitively and stripped), or explicitly in chat_template_kwargs."""
     if request.headers.get("X-Gateway-Think", "").lower() in ("1", "true", "yes"):
         return True
     if (body.get("chat_template_kwargs") or {}).get("enable_thinking") is True:
@@ -60,9 +59,12 @@ def wants_thinking(request: web.Request, body: dict) -> bool:
     for m in reversed(body.get("messages") or []):
         if isinstance(m, dict) and m.get("role") == "user":
             c = m.get("content")
-            if isinstance(c, str) and c.lstrip().startswith(THINK_PREFIX):
-                m["content"] = c.lstrip()[len(THINK_PREFIX):].lstrip()
-                return True
+            if isinstance(c, str):
+                text = c.lstrip()
+                for p in prefixes:
+                    if text[:len(p)].lower() == p.lower():
+                        m["content"] = text[len(p):].lstrip()
+                        return True
             break
     return False
 
@@ -105,7 +107,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
 
     original = copy.deepcopy(body)                 # what the client sent, for the record and for replay
     client = cfg.client(bearer(request))
-    think = wants_thinking(request, body)
+    think = wants_thinking(request, body, cfg.think_prefixes)
     logical, route_idx = route(cfg, client.name, body.get("model"), bool(body.get("tools")), think)
     if logical is None:
         return error(404, f"model {body.get('model')!r} not found; available: {sorted(cfg.models)}", "model_not_found")

@@ -201,3 +201,22 @@ async def test_replay_resends_recorded_requests(setup, tmp_path):
     s = replay.summarize(rows)
     assert s["requests"] == 2 and s["errors"] == 0 and s["first_ttft_s"] is not None
     assert backend.app["seen"][-1]["max_tokens"] == 64
+
+
+@pytest.mark.parametrize("message", ["think: why is the sky blue?", "THINK: why is the sky blue?",
+                                     "!think why is the sky blue?", "  /think why is the sky blue?"])
+async def test_non_slash_think_prefixes(setup, message):
+    """Hermes on Discord eats anything starting with "/" as its own command, so "think:" must work too."""
+    gw, backend = setup
+    r = await gw.post("/v1/chat/completions", json=body(message), headers={"Authorization": "Bearer k-discord"})
+    await r.read()
+    sent = backend.app["seen"][-1]
+    assert sent["chat_template_kwargs"] == {"enable_thinking": True}
+    assert sent["messages"][-1]["content"] == "why is the sky blue?"
+
+
+async def test_thinking_word_inside_a_message_does_not_trigger(setup):
+    gw, backend = setup
+    r = await gw.post("/v1/chat/completions", json=body("I think: maybe tomorrow?"), headers={"Authorization": "Bearer k-discord"})
+    await r.read()
+    assert backend.app["seen"][-1]["chat_template_kwargs"] == {"enable_thinking": False}
