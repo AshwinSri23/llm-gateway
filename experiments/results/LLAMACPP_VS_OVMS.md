@@ -33,3 +33,24 @@ SYCL is the better llama.cpp backend here for agent-sized prompts and for decode
   different prompts (agent turns vs side calls) partly evict each other, which shows in the 1-3.5 s turn starts.
 - On this Intel iGPU, OpenVINO is the right default; llama.cpp is the portable path for other hardware. The gateway
   ran both without code changes (one config line).
+
+## Why llama.cpp decodes slower here: controlled tests (llama-bench tg128, SYCL, 3 reps)
+| run | decode (tok/s) |
+|---|---|
+| Gemma MoE q4_0, default (dense weights reordered, SYCL graphs off) | 17.72 |
+| Gemma MoE, reorder disabled (`GGML_SYCL_DISABLE_OPT=1`) | 8.09 (2.2x slower) |
+| Gemma MoE, SYCL graphs enabled (`GGML_SYCL_DISABLE_GRAPH=0`) | 17.66 (no change) |
+| Dense control: Qwen3-8B Q4_K_M, default | 19.30 |
+| Dense control: Qwen3-8B Q4_K_M, reorder disabled | 11.52 |
+
+- **Weight layout matters a lot:** without the SYCL backend's weight "reorder", decode is 2.2x slower.
+- **Launch overhead is not the bottleneck:** SYCL graphs (which cut per-kernel launch cost) change nothing.
+- **The MoE path is the problem:** the dense 8B model reaches roughly 90 GB/s (~65-70% of peak, estimated from its
+  ~4.7 GB of weights read per token) on the same backend, versus 43.5 GB/s (32%) measured for the MoE.
+- **Source (verified):** in the build used (c34b92235), `should_reorder_tensor()` only reorders `GGML_OP_MUL_MAT`, and
+  the fused MoE decode kernel (`ggml_sycl_mul_mat_id_mmvq_fused`) refuses reordered weights, so expert weights stay
+  in the plain q4_0 layout. Upstream has since added expert reordering (`opt_for_reorder_id`, PR #24452), but only
+  for Q4_K/Q5_K/Q6_K; Q4_0 experts are still not reordered as of upstream 7049ff0cb.
+- **Estimate (not measured per kernel):** if Gemma's dense weights (~62% of bytes per token) run as efficiently as the
+  dense control, the expert kernel accounts for ~70% of decode time at roughly 24 GB/s. If expert weights reached the
+  dense path's efficiency, decode could approach ~35 tok/s. A per-kernel profile would confirm this.
