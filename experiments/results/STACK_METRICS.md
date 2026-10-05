@@ -52,7 +52,9 @@ counters), so the MoE trades kernel efficiency for reading fewer bytes per token
 
 ## Caveats found while measuring
 - **The warm-up goes stale** when the agent's stable prompt changes. Renaming the model in Hermes made it add a
-  tool-use guidance block, and the saved prefix no longer matched (no gain) until it was re-captured.
+  tool-use guidance block, and the saved prefix no longer matched (no gain) until it was re-captured. Fixed since:
+  the gateway now keeps the warm-up set current from live traffic (`gateway/warmup.py`); after a restart a new
+  session's first turn took 1.7 s.
 - **The 4 GB prefix cache holds roughly 75k tokens** of Gemma's cache data. Heavy traffic evicts older prefixes,
   including a warmed one, so a long gap filled with other sessions can make a turn cold again.
 - **Thinking turns never reuse the cache:** Gemma's template puts the thinking switch at the top of the prompt.

@@ -22,6 +22,7 @@ from .metrics import Metrics
 from .queue import PriorityGate
 from .records import Records
 from .stream import StreamObserver
+from .warmup import WarmupStore
 
 class Live:
     """The current configuration. A holder, so a reload can swap it while the app is running."""
@@ -30,9 +31,9 @@ class Live:
         self.cfg, self.path = cfg, path
 
 
-LIVE, METRICS, RECORDS, HEALTH, SESSION, GATES = (web.AppKey(n, t) for n, t in
+LIVE, METRICS, RECORDS, HEALTH, SESSION, GATES, WARMUP = (web.AppKey(n, t) for n, t in
     (("live", Live), ("metrics", Metrics), ("records", Records), ("health", Health), ("session", aiohttp.ClientSession),
-     ("gates", dict)))
+     ("gates", dict), ("warmup", object)))
 log = logging.getLogger("gateway")
 NOT_READY = (404, 503)   # from a backend whose model name the gateway configured, these mean "still loading"
 HOP_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding"}
@@ -117,6 +118,12 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     upstream_body = dict(body, model=backend.model)
     apply_model_options(upstream_body, model)
     rewritten = rewrite.apply(upstream_body, cfg.rewrites[client.rewrite]) if client.rewrite else None
+    warm_saved = None
+    if rewritten and app[WARMUP] is not None:
+        try:
+            warm_saved = app[WARMUP].observe(client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
+        except OSError as e:                     # never fail a request over the warm-up set
+            log.warning("could not save warm-up prefix: %s", e)
     if streaming:   # ask for the usage chunk so cache hits can be counted (standard OpenAI field; clients ignore it)
         upstream_body["stream_options"] = dict(body.get("stream_options") or {}, include_usage=True)
 
@@ -124,7 +131,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     rec = {"id": uuid.uuid4().hex[:12], "ts": time.time(), "client": client.name, "priority": client.priority,
            "requested_model": original.get("model"), "model": logical, "route": route_idx, "think": think,
            "backend": backend.name, "stream": streaming, "tools": len(body.get("tools") or []),
-           "messages": len(body.get("messages") or []), "rewrite": rewritten}
+           "messages": len(body.get("messages") or []), "rewrite": rewritten, "warmup_saved": warm_saved}
     obs = StreamObserver(streaming)
     outcome, status = "ok", None
     resp: web.StreamResponse | None = None
@@ -278,6 +285,7 @@ def make_app(cfg: Config, health_interval: float = 2.0, config_path: str | None 
     app[RECORDS] = Records(cfg.records_dir, cfg.records_keep_days)
     app[HEALTH] = Health(cfg.backends, app[METRICS], interval=health_interval)
     app[GATES] = {n: PriorityGate(b.max_concurrency) for n, b in cfg.backends.items()}
+    app[WARMUP] = WarmupStore(cfg.warmup_dir, cfg.warmup_keep_per_client) if cfg.warmup_dir else None
 
     async def lifecycle(app: web.Application):
         # no total timeout: long generations are normal; connect timeout catches a dead backend quickly

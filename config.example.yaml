@@ -35,6 +35,12 @@ routes:
 availability:
   wait_for_backend_s: 120                # wait out a restart or model swap (with no fallback) instead of failing
 
+# Keep the model server's warm-up set current from live traffic: the stable part of each rewritten prompt (never
+# memory, profile or date) is saved here when it changes. Point the server's warm-up at this folder.
+warmup:
+  dir: warm
+  keep_per_client: 3
+
 records:
   dir: records                           # one JSON line per request, one file per UTC day; local only
   keep_days: 7

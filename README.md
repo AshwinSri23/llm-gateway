@@ -62,6 +62,12 @@ the request has tools, and whether thinking was asked for (a leading `/think` in
 an `X-Gateway-Think: 1` header). Each backend admits `max_concurrency` requests at a time; others wait, interactive
 clients ahead of background ones, and a started request is never cancelled.
 
+**Warm-up set.** With `warmup.dir` set, the gateway saves the stable part of each rewritten prompt (system text and
+tool schemas, never the memory, profile or date tail) whenever a client's prompt changes, keeping the newest 3 per
+client. A model server's warm-up can pre-load that folder at start and daily, so a new session's first turn is warm
+even after the agent's skills or toolsets change. After a restart, a new Hermes session started in 1.7 s instead of
+~20 s.
+
 **Replay.** `python -m gateway.replay records/<day>.jsonl --key <client key>` resends recorded requests through the
 gateway and summarises time to first token, so a configuration change is judged on real traffic.
 

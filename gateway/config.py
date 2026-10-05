@@ -74,6 +74,8 @@ class Config:
     # message prefixes that ask for thinking on one turn; stripped before sending. Some clients (e.g. Hermes on
     # Discord) treat any message starting with "/" as their own command, so non-slash forms are needed too.
     think_prefixes: tuple[str, ...] = ("/think", "think:", "!think")
+    warmup_dir: Path | None = None      # where to keep the server's warm-up prefixes current (None = off)
+    warmup_keep_per_client: int = 3
 
     def client(self, key: str | None) -> Client:
         if key:
@@ -117,7 +119,9 @@ def parse(raw: dict) -> Config:
         cfg = Config(host, int(port), backends, models, raw.get("default_model") or next(iter(models), ""),
                      clients, rewrites, routes, Path(rec.get("dir", "records")), int(rec.get("keep_days", 7)),
                      float((raw.get("availability") or {}).get("wait_for_backend_s", 120)),
-                     tuple(raw.get("think_prefixes") or ("/think", "think:", "!think")))
+                     tuple(raw.get("think_prefixes") or ("/think", "think:", "!think")),
+                     Path((raw.get("warmup") or {})["dir"]) if (raw.get("warmup") or {}).get("dir") else None,
+                     int((raw.get("warmup") or {}).get("keep_per_client", 3)))
     except (KeyError, TypeError, ValueError, AttributeError, re.error) as e:
         raise ConfigError(f"invalid config: {e!r}") from e
     if not cfg.backends:
@@ -130,6 +134,8 @@ def parse(raw: dict) -> Config:
     for m in cfg.models.values():
         if m.backend not in cfg.backends:
             raise ConfigError(f"model {m.name!r} points at unknown backend {m.backend!r}")
+    if cfg.warmup_keep_per_client < 1:
+        raise ConfigError("warmup.keep_per_client must be at least 1")
     if not all(isinstance(x, str) and x.strip() for x in cfg.think_prefixes):
         raise ConfigError("think_prefixes must be non-empty strings")
     if cfg.default_model not in cfg.models:
