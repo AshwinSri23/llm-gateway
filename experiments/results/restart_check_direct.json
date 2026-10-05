@@ -1,0 +1,217 @@
+{
+ "requests": 42,
+ "failed": 13,
+ "max_latency_s": 9.28,
+ "rows": [
+  {
+   "t": 0.0,
+   "status": 200,
+   "latency_s": 0.11
+  },
+  {
+   "t": 2.0,
+   "status": 200,
+   "latency_s": 0.11
+  },
+  {
+   "t": 4.0,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 6.0,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 8.0,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 10.0,
+   "status": "client error ServerDisconnectedError",
+   "latency_s": 0.16
+  },
+  {
+   "t": 12.0,
+   "status": "client error ClientOSError",
+   "latency_s": 0.0
+  },
+  {
+   "t": 14.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 16.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 18.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 20.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 22.0,
+   "status": 404,
+   "latency_s": 0.02
+  },
+  {
+   "t": 24.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 26.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 28.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 30.0,
+   "status": 404,
+   "latency_s": 0.01
+  },
+  {
+   "t": 32.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 34.0,
+   "status": 404,
+   "latency_s": 0.0
+  },
+  {
+   "t": 36.0,
+   "status": 200,
+   "latency_s": 9.28
+  },
+  {
+   "t": 45.3,
+   "status": 200,
+   "latency_s": 0.47
+  },
+  {
+   "t": 47.3,
+   "status": 200,
+   "latency_s": 0.25
+  },
+  {
+   "t": 49.3,
+   "status": 200,
+   "latency_s": 0.2
+  },
+  {
+   "t": 51.3,
+   "status": 200,
+   "latency_s": 0.19
+  },
+  {
+   "t": 53.3,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 55.3,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 57.3,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 59.3,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 61.3,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 63.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 65.4,
+   "status": 200,
+   "latency_s": 0.11
+  },
+  {
+   "t": 67.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 69.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 71.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 73.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 75.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 77.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 79.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 81.4,
+   "status": 200,
+   "latency_s": 0.13
+  },
+  {
+   "t": 83.4,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 85.4,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 87.4,
+   "status": 200,
+   "latency_s": 0.12
+  },
+  {
+   "t": 89.4,
+   "status": 200,
+   "latency_s": 0.12
+  }
+ ]
+}

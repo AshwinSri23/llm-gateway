@@ -7,6 +7,8 @@ Features: streaming passthrough, client identification, per-request records, Pro
 rewriting, routing (including on-demand thinking), an interactive-first queue, replay of recorded traffic, and
 availability during backend restarts (wait or fall back), with config reload on `SIGHUP`.
 
+Per-technique measurements of the whole stack (prefix caching 66x, prompt layout 14-29x, warm-up 44x, no failed requests across restarts, +1.5 ms gateway cost): [experiments/results/STACK_METRICS.md](experiments/results/STACK_METRICS.md).
+
 ## Result: cache-aware prompt layout
 Local chat templates put the system prompt *before* the tool schemas, and agents end their system prompt with text
 that changes (memory notes, user profile, date). One changed memory note made the server re-read every tool schema.

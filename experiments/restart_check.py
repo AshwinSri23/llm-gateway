@@ -16,15 +16,16 @@ from pathlib import Path
 import aiohttp
 
 
-async def main_async(url: str, key: str, duration: float, every: float) -> list[dict]:
+async def main_async(url: str, key: str | None, duration: float, every: float, model: str) -> list[dict]:
     rows = []
     t0 = time.monotonic()
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None)) as s:
         while time.monotonic() - t0 < duration:
             sent = time.monotonic()
-            body = {"model": "default", "max_tokens": 8, "messages": [{"role": "user", "content": "Say ok."}]}
+            body = {"model": model, "max_tokens": 8, "messages": [{"role": "user", "content": "Say ok."}]}
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
             try:
-                async with s.post(f"{url}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"}) as r:
+                async with s.post(f"{url}/chat/completions", json=body, headers=headers) as r:
                     status = r.status
                     await r.read()
             except aiohttp.ClientError as e:
@@ -39,15 +40,17 @@ async def main_async(url: str, key: str, duration: float, every: float) -> list[
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:9000/v1")
-    ap.add_argument("--key", required=True)
+    ap.add_argument("--key", help="gateway client key (omit when sending directly to the backend)")
+    ap.add_argument("--model", default="default")
+    ap.add_argument("--out", default="restart_check.json")
     ap.add_argument("--duration", type=float, default=120)
     ap.add_argument("--every", type=float, default=2)
     a = ap.parse_args()
-    rows = asyncio.run(main_async(a.url, a.key, a.duration, a.every))
+    rows = asyncio.run(main_async(a.url, a.key, a.duration, a.every, a.model))
     failed = [r for r in rows if r["status"] != 200]
     summary = {"requests": len(rows), "failed": len(failed), "max_latency_s": max(r["latency_s"] for r in rows)}
     out = Path(__file__).parent / "results"; out.mkdir(exist_ok=True)
-    (out / "restart_check.json").write_text(json.dumps({**summary, "rows": rows}, indent=1))
+    (out / a.out).write_text(json.dumps({**summary, "rows": rows}, indent=1))
     print(json.dumps(summary))
 
 

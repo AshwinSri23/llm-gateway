@@ -1,0 +1,26 @@
+{
+ "rows": [
+  {
+   "label": "with_warmup",
+   "status": 200,
+   "ttft_s": 0.467,
+   "answer_start_s": 0.467,
+   "total_s": 0.946,
+   "completion_tokens": 16,
+   "prompt_tokens": 11180,
+   "decode_tok_s": 31.31
+  },
+  {
+   "label": "no_warmup",
+   "status": 200,
+   "ttft_s": 20.743,
+   "answer_start_s": 20.743,
+   "total_s": 21.219,
+   "completion_tokens": 16,
+   "prompt_tokens": 11204,
+   "decode_tok_s": 31.53
+  }
+ ],
+ "with_warmup": 0.467,
+ "no_warmup": 20.743
+}

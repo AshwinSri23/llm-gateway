@@ -1,0 +1,29 @@
+{
+ "model": "gemma-4-26b-a4b",
+ "idle_dram_read_gb_s": 0.48,
+ "decode_tok_s": 30.29,
+ "dram_read_gb_s": 76.0,
+ "gb_read_per_token": 2.51,
+ "theoretical_peak_gb_s": 136.5,
+ "share_of_peak": 0.56,
+ "rows": [
+  {
+   "decode_tok_s": 30.56,
+   "dram_read_gb_s": 76.8,
+   "gb_read_per_token": 2.51,
+   "tokens": 400
+  },
+  {
+   "decode_tok_s": 30.24,
+   "dram_read_gb_s": 75.9,
+   "gb_read_per_token": 2.51,
+   "tokens": 400
+  },
+  {
+   "decode_tok_s": 30.29,
+   "dram_read_gb_s": 76.0,
+   "gb_read_per_token": 2.51,
+   "tokens": 400
+  }
+ ]
+}

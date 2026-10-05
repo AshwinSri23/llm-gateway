@@ -1,0 +1,12 @@
+{
+ "setup": "one long background request running, a second queued, then a short user request",
+ "priority": {
+  "user_request_total_s": 9.225,
+  "elapsed_s": 20.24
+ },
+ "fifo": {
+  "user_request_total_s": 19.143,
+  "elapsed_s": 20.15
+ },
+ "rows": []
+}
