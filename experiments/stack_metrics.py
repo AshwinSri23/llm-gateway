@@ -30,8 +30,8 @@ from pathlib import Path
 import aiohttp
 
 GW = "http://127.0.0.1:9000/v1"
-BACKEND = "http://127.0.0.1:8000/v3"
-OUT = Path(__file__).parent / "results" / "stack"
+BACKEND = os.environ.get("STACK_BACKEND", "http://127.0.0.1:8000/v3")   # the model server itself
+OUT = Path(__file__).parent / "results" / os.environ.get("STACK_OUT", "stack")
 KEY = os.environ.get("GW_KEY_TEST")
 AUX = os.environ.get("GW_KEY_AUX")
 

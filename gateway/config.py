@@ -47,6 +47,7 @@ class Client:
     key: str | None               # bearer token that identifies this client (from key_env); None = no key
     priority: str = "interactive"
     rewrite: str | None = None    # rewrite profile name
+    warmup: bool = True           # feed this client's stable prompts to the warm-up set (off for test clients)
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,8 @@ def parse(raw: dict) -> Config:
         models = {n: _model(n, m) for n, m in (raw.get("models") or {n: n for n in backends}).items()}
         rewrites = {n: RewriteProfile(n, tuple(re.compile(p, re.M) for p in r.get("volatile_tail") or ()))
                     for n, r in (raw.get("rewrite") or {}).items()}
-        clients = {n: Client(n, _env(c.get("key_env")), c.get("priority", "interactive"), c.get("rewrite"))
+        clients = {n: Client(n, _env(c.get("key_env")), c.get("priority", "interactive"), c.get("rewrite"),
+                             bool(c.get("warmup", True)))
                    for n, c in (raw.get("clients") or {}).items()}
         routes = tuple(_route(r) for r in raw.get("routes") or ())
         rec = raw.get("records") or {}

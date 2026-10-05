@@ -119,7 +119,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     apply_model_options(upstream_body, model)
     rewritten = rewrite.apply(upstream_body, cfg.rewrites[client.rewrite]) if client.rewrite else None
     warm_saved = None
-    if rewritten and app[WARMUP] is not None:
+    if rewritten and app[WARMUP] is not None and client.warmup:
         try:
             warm_saved = app[WARMUP].observe(client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
         except OSError as e:                     # never fail a request over the warm-up set

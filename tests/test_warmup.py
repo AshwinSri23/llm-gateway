@@ -14,7 +14,8 @@ OTHER_TOOLS = TOOLS + [{"type": "function", "function": {"name": "cronjob", "par
 def make(tmp_path, url, keep=3):
     return parse({"backends": {"main": {"url": url, "model": "real-model"}}, "models": {"default": "main"},
                   "rewrite": {"hermes": {"volatile_tail": HERMES_TAIL}},
-                  "clients": {"hermes": {"key_env": "GW_KW", "rewrite": "hermes"}, "plain": {"key_env": "GW_KP"}},
+                  "clients": {"hermes": {"key_env": "GW_KW", "rewrite": "hermes"}, "plain": {"key_env": "GW_KP"},
+                              "bench": {"key_env": "GW_KB", "rewrite": "hermes", "warmup": False}},
                   "warmup": {"dir": str(tmp_path / "warm"), "keep_per_client": keep},
                   "records": {"dir": str(tmp_path / "rec")}})
 
@@ -27,6 +28,7 @@ def req(system=SYSTEM, tools=TOOLS, user="hi"):
 async def gateway(aiohttp_server, aiohttp_client, tmp_path, monkeypatch, keep=3):
     monkeypatch.setenv("GW_KW", "k-hermes")
     monkeypatch.setenv("GW_KP", "k-plain")
+    monkeypatch.setenv("GW_KB", "k-bench")
     backend = await aiohttp_server(make_backend())
     return await aiohttp_client(make_app(make(tmp_path, str(backend.make_url("/v3")), keep), health_interval=0.05))
 
@@ -83,3 +85,10 @@ def test_prune_keeps_the_newest_per_client(tmp_path):
     names = {p.name for p in (tmp_path / "warm").glob("*.json")}
     assert {f"hermes-{store.fingerprint(f'prompt {i}', TOOLS)}.json" for i in (2, 3)} <= names
     assert len([n for n in names if n.startswith("hermes-")]) == 2 and any(n.startswith("other-") for n in names)
+
+
+async def test_clients_can_opt_out_of_the_warm_set(aiohttp_server, aiohttp_client, tmp_path, monkeypatch):
+    gw = await gateway(aiohttp_server, aiohttp_client, tmp_path, monkeypatch)
+    rec = await send(gw, req(), key="k-bench")
+    assert rec["rewrite"] is not None                          # still rewritten for caching
+    assert rec["warmup_saved"] is None and not list((tmp_path / "warm").glob("*.json"))
