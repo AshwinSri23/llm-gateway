@@ -12,6 +12,7 @@ class StreamObserver:
         self.streaming = streaming
         self.first_token_at: float | None = None
         self.usage: dict = {}
+        self.done = False                  # saw the end of the stream ([DONE]); the answer is complete
         self._buf = b""
         self._body = bytearray()
 
@@ -28,7 +29,10 @@ class StreamObserver:
         if not line.startswith(b"data:"):
             return
         payload = line[5:].strip()
-        if not payload or payload == b"[DONE]":
+        if payload == b"[DONE]":
+            self.done = True
+            return
+        if not payload:
             return
         try:
             d = json.loads(payload)

@@ -8,7 +8,6 @@ import json
 import logging
 import signal
 import time
-import copy
 import uuid
 
 import aiohttp
@@ -64,7 +63,9 @@ def wants_thinking(request: web.Request, body: dict, prefixes: tuple[str, ...]) 
                 text = c.lstrip()
                 for p in prefixes:
                     if text[:len(p)].lower() == p.lower():
-                        m["content"] = text[len(p):].lstrip()
+                        i = body["messages"].index(m)
+                        body["messages"] = list(body["messages"])
+                        body["messages"][i] = dict(m, content=text[len(p):].lstrip())   # copy; the original stays intact
                         return True
             break
     return False
@@ -106,7 +107,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     except ValueError as e:
         return error(400, f"invalid JSON body: {e}", "invalid_request_error")
 
-    original = copy.deepcopy(body)                 # what the client sent, for the record and for replay
+    original = dict(body, messages=list(body.get("messages") or []))   # what the client sent (shallow: never mutated)
     client = cfg.client(bearer(request))
     think = wants_thinking(request, body, cfg.think_prefixes)
     logical, route_idx = route(cfg, client.name, body.get("model"), bool(body.get("tools")), think)
@@ -118,12 +119,11 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     upstream_body = dict(body, model=backend.model)
     apply_model_options(upstream_body, model)
     rewritten = rewrite.apply(upstream_body, cfg.rewrites[client.rewrite]) if client.rewrite else None
-    warm_saved = None
+    warm_job = None
     if rewritten and app[WARMUP] is not None and client.warmup:
-        try:
-            warm_saved = app[WARMUP].observe(client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
-        except OSError as e:                     # never fail a request over the warm-up set
-            log.warning("could not save warm-up prefix: %s", e)
+        # hashing ~50 KB of tool schemas and maybe writing a file: done in a worker thread, off the request path
+        warm_job = asyncio.get_running_loop().run_in_executor(
+            None, app[WARMUP].observe, client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
     if streaming:   # ask for the usage chunk so cache hits can be counted (standard OpenAI field; clients ignore it)
         upstream_body["stream_options"] = dict(body.get("stream_options") or {}, include_usage=True)
 
@@ -131,7 +131,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     rec = {"id": uuid.uuid4().hex[:12], "ts": time.time(), "client": client.name, "priority": client.priority,
            "requested_model": original.get("model"), "model": logical, "route": route_idx, "think": think,
            "backend": backend.name, "stream": streaming, "tools": len(body.get("tools") or []),
-           "messages": len(body.get("messages") or []), "rewrite": rewritten, "warmup_saved": warm_saved}
+           "messages": len(body.get("messages") or []), "rewrite": rewritten, "warmup_saved": None}
     obs = StreamObserver(streaming)
     outcome, status = "ok", None
     resp: web.StreamResponse | None = None
@@ -175,10 +175,16 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
                         resp = web.StreamResponse(status=up.status, headers={k: v for k, v in up.headers.items()
                                                                               if k.lower() not in HOP_HEADERS})
                         await resp.prepare(request)
-                        async for chunk in up.content.iter_any():
-                            obs.feed(chunk)
-                            await resp.write(chunk)
-                        await resp.write_eof()
+                        try:
+                            async for chunk in up.content.iter_any():
+                                obs.feed(chunk)
+                                await resp.write(chunk)
+                            await resp.write_eof()
+                        except ConnectionResetError:
+                            # the client hung up (aiohttp's ClientConnectionResetError is also a ClientConnectionError,
+                            # so this must be caught before the backend-failure handler below). After the end of the
+                            # stream it is a normal early close; before it, the client abandoned the answer.
+                            outcome = "ok" if obs.done else "client_disconnected"
                     break
                 except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, asyncio.TimeoutError) as e:
                     if resp is not None and resp.prepared:
@@ -197,6 +203,11 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     finally:
         obs.finish()
         t_end = time.monotonic()
+        if warm_job is not None:
+            try:
+                rec["warmup_saved"] = await asyncio.shield(warm_job)
+            except (OSError, asyncio.CancelledError) as e:   # never fail a request over the warm-up set
+                log.warning("could not save warm-up prefix: %r", e)
         usage = obs.usage
         cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
         if obs.first_token_at:

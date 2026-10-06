@@ -52,6 +52,17 @@ before its model is loaded (OVMS answers `/models` with an empty list and chat w
 "ready". Health now requires the backend's model to be listed, and a 404/503 before any streaming is retried once
 after waiting.
 
+## Result: one-day soak with real use (2026-10-05/06)
+Hermes on Discord and the CLI ran through the gateway for ~23 hours, including two model-server restarts, a backend
+swap to llama.cpp and back, and several gateway deploys. No request failed because of a backend. The soak found two
+gateway issues, both fixed:
+- **A client hanging up was recorded as a backend failure.** aiohttp's client-reset error is also a "connection
+  error", so it fell into the backend-failure handler. Client disconnects are now classified as such (or as `ok` when
+  the stream had already finished).
+- **Overhead spikes to 13-31 ms** on the first request after a restart and on requests that saved a warm-up file,
+  from deep-copying ~60 KB requests and hashing/writing on the request path. The copy is gone and warm-up bookkeeping
+  runs in a worker thread: overhead on real agent requests is now 0.2-0.3 ms.
+
 **Availability.** Backends are polled every 2 s and count as up only when their model is listed. A request for a
 backend that is down goes to its `fallback` backend if one is configured and up; otherwise it waits up to
 `availability.wait_for_backend_s` for the backend to come back. A connection failure, or a 404/503 before any byte has

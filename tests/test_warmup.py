@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import time
@@ -34,9 +35,15 @@ async def gateway(aiohttp_server, aiohttp_client, tmp_path, monkeypatch, keep=3)
 
 
 async def send(gw, body, key="k-hermes"):
+    before = len(gw.app[RECORDS].last(10000))
     r = await gw.post("/v1/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"})
     await r.read()
-    return gw.app[RECORDS].last(1)[0]
+    for _ in range(100):           # the record is written once the warm-up worker is done, just after the response
+        recs = gw.app[RECORDS].last(10000)
+        if len(recs) > before:
+            return recs[-1]
+        await asyncio.sleep(0.01)
+    raise AssertionError("no record written")
 
 
 async def test_new_stable_prompt_is_saved_without_memory(aiohttp_server, aiohttp_client, tmp_path, monkeypatch):
