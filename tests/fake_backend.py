@@ -25,7 +25,7 @@ def make_backend(model: str = "real-model", delay: float = 0.0, also: tuple[str,
             request.transport.close()
             return web.Response()
         if app["state"]["mode"] == "loading":
-            return web.json_response({"error": {"message": f"Model with requested name is not found"}}, status=404)
+            return web.json_response({"error": {"message": "Model with requested name is not found"}}, status=404)
         app["seen"].append(body)
         if app["state"]["mode"] == "error500":
             return web.json_response({"error": {"message": "boom"}}, status=500)

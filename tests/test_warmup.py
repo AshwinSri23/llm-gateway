@@ -7,7 +7,7 @@ from gateway.app import RECORDS, make_app
 from gateway.config import parse
 from gateway.warmup import WarmupStore
 from tests.fake_backend import make_backend
-from tests.test_week2 import HERMES_TAIL, SYSTEM, TOOLS
+from tests.test_rewrite_routing_queue import HERMES_TAIL, SYSTEM, TOOLS
 
 OTHER_TOOLS = TOOLS + [{"type": "function", "function": {"name": "cronjob", "parameters": {"type": "object", "properties": {}}}}]
 

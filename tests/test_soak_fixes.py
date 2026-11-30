@@ -8,7 +8,7 @@ from gateway.app import RECORDS, make_app
 from gateway.config import parse
 from gateway.stream import StreamObserver
 from tests.fake_backend import make_backend
-from tests.test_week2 import HERMES_TAIL, SYSTEM
+from tests.test_rewrite_routing_queue import HERMES_TAIL, SYSTEM
 
 # ~50 KB of tool schemas, like a real agent's
 BIG_TOOLS = [{"type": "function", "function": {"name": f"tool_{i}", "description": "x" * 2400,

@@ -1,9 +1,8 @@
-import json
 import statistics
 
 import pytest
 
-from gateway.app import HEALTH, RECORDS, make_app
+from gateway.app import RECORDS, make_app
 from gateway.config import ConfigError, parse
 from tests.fake_backend import make_backend
 
