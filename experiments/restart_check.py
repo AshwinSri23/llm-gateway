@@ -11,9 +11,10 @@ import argparse
 import asyncio
 import json
 import time
-from pathlib import Path
 
 import aiohttp
+
+from experiments import manifest
 
 
 async def main_async(url: str, key: str | None, duration: float, every: float, model: str) -> list[dict]:
@@ -50,8 +51,7 @@ def main() -> None:
     rows = asyncio.run(main_async(a.url, a.key, a.duration, a.every, a.model))
     failed = [r for r in rows if r["status"] != 200]
     summary = {"requests": len(rows), "failed": len(failed), "max_latency_s": max(r["latency_s"] for r in rows)}
-    out = Path(__file__).parent / "results"; out.mkdir(exist_ok=True)
-    (out / a.out).write_text(json.dumps({**summary, "rows": rows}, indent=1))
+    (manifest.results_dir() / a.out).write_text(json.dumps(manifest.attach({**summary, "rows": rows}), indent=1))
     print(json.dumps(summary))
 
 

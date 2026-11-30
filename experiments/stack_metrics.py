@@ -29,6 +29,8 @@ from pathlib import Path
 
 import aiohttp
 
+from experiments import manifest
+
 GW = "http://127.0.0.1:9000/v1"
 BACKEND = os.environ.get("STACK_BACKEND", "http://127.0.0.1:8000/v3")   # the model server itself
 OUT = Path(__file__).parent / "results" / os.environ.get("STACK_OUT", "stack")
@@ -38,7 +40,7 @@ AUX = os.environ.get("GW_KEY_AUX")
 
 def save(name: str, data: dict) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{name}.json").write_text(json.dumps(data, indent=1))
+    (OUT / f"{name}.json").write_text(json.dumps(manifest.attach(data), indent=1))
     summary = {k: v for k, v in data.items() if k != "rows"}
     print(json.dumps(summary, indent=1))
 

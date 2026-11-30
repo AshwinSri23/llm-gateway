@@ -23,6 +23,7 @@ from pathlib import Path
 
 import aiohttp
 
+from experiments import manifest
 from gateway.replay import send
 
 MEMORY_HEADER = re.compile(r"(?m)^(═{46}\nMEMORY \(.*\n═{46}\n)")
@@ -76,9 +77,8 @@ def main() -> None:
     rows = asyncio.run(run(req, a.url, {"off": a.plain_key, "rewrite": a.rewrite_key}, a.rounds))
     summary = {f"{layout}/{kind}": statistics.median(r["ttft_s"] for r in rows if r["layout"] == layout and r["kind"] == kind)
                for layout in ("off", "rewrite") for kind in ("cold", "same", "memory", "date")}
-    out = Path(__file__).parent / "results"; out.mkdir(exist_ok=True)
-    (out / "cache_layout.json").write_text(json.dumps({"tools": len(req["tools"]), "median_ttft_s": summary,
-                                                      "rows": rows}, indent=1))
+    result = manifest.attach({"tools": len(req["tools"]), "median_ttft_s": summary, "rows": rows})
+    (manifest.results_dir() / "cache_layout.json").write_text(json.dumps(result, indent=1))
     print(json.dumps(summary, indent=1))
 
 
