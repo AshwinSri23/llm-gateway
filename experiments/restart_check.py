@@ -24,6 +24,7 @@ async def main_async(url: str, key: str | None, duration: float, every: float, m
             sent = time.monotonic()
             body = {"model": model, "max_tokens": 8, "messages": [{"role": "user", "content": "Say ok."}]}
             headers = {"Authorization": f"Bearer {key}"} if key else {}
+            status: int | str
             try:
                 async with s.post(f"{url}/chat/completions", json=body, headers=headers) as r:
                     status = r.status

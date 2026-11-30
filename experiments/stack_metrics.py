@@ -50,7 +50,8 @@ async def stream(session, url, body, key=None, headers=None) -> dict:
         h["Authorization"] = f"Bearer {key}"
     body = dict(body, stream=True, stream_options={"include_usage": True})
     t0 = time.monotonic()
-    first, usage, status, answer_at = None, {}, None, None
+    usage: dict = {}
+    first, status, answer_at = None, None, None
     async with session.post(f"{url}/chat/completions", data=json.dumps(body), headers=h) as r:
         status = r.status
         async for line in r.content:
@@ -277,7 +278,7 @@ async def first_turn(a) -> None:
 # --- recorded session -----------------------------------------------------------------------------------------------
 
 async def session(a) -> None:
-    trace = [json.loads(l) for l in Path(a.trace).read_text().splitlines() if l.strip()]
+    trace = [json.loads(line) for line in Path(a.trace).read_text().splitlines() if line.strip()]
     rows = []
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None)) as s:
         t0 = time.monotonic()

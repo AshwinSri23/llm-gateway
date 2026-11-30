@@ -9,6 +9,7 @@ import logging
 import signal
 import time
 import uuid
+from typing import Any
 
 import aiohttp
 from aiohttp import web
@@ -23,6 +24,7 @@ from .records import Records
 from .stream import StreamObserver
 from .warmup import WarmupStore
 
+
 class Live:
     """The current configuration. A holder, so a reload can swap it while the app is running."""
 
@@ -30,9 +32,14 @@ class Live:
         self.cfg, self.path = cfg, path
 
 
-LIVE, METRICS, RECORDS, HEALTH, SESSION, GATES, WARMUP = (web.AppKey(n, t) for n, t in
-    (("live", Live), ("metrics", Metrics), ("records", Records), ("health", Health), ("session", aiohttp.ClientSession),
-     ("gates", dict), ("warmup", object)))
+# One typed key per piece of app state (not built in a loop: that would widen every key to `object` for the type checker).
+LIVE = web.AppKey("live", Live)
+METRICS = web.AppKey("metrics", Metrics)
+RECORDS = web.AppKey("records", Records)
+HEALTH = web.AppKey("health", Health)
+SESSION = web.AppKey("session", aiohttp.ClientSession)
+GATES = web.AppKey("gates", dict[str, PriorityGate])
+WARMUP = web.AppKey("warmup", WarmupStore)       # absent when warm-up is not configured
 log = logging.getLogger("gateway")
 NOT_READY = (404, 503)   # from a backend whose model name the gateway configured, these mean "still loading"
 HOP_HEADERS = {"content-length", "transfer-encoding", "connection", "content-encoding"}
@@ -120,15 +127,15 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
     apply_model_options(upstream_body, model)
     rewritten = rewrite.apply(upstream_body, cfg.rewrites[client.rewrite]) if client.rewrite else None
     warm_job = None
-    if rewritten and app[WARMUP] is not None and client.warmup:
+    if rewritten and (warmup := app.get(WARMUP)) is not None and client.warmup:
         # hashing ~50 KB of tool schemas and maybe writing a file: done in a worker thread, off the request path
         warm_job = asyncio.get_running_loop().run_in_executor(
-            None, app[WARMUP].observe, client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
+            None, warmup.observe, client.name, upstream_body["messages"][0]["content"], upstream_body["tools"])
     if streaming:   # ask for the usage chunk so cache hits can be counted (standard OpenAI field; clients ignore it)
         upstream_body["stream_options"] = dict(body.get("stream_options") or {}, include_usage=True)
 
     labels = (client.name, logical, backend.name)
-    rec = {"id": uuid.uuid4().hex[:12], "ts": time.time(), "client": client.name, "priority": client.priority,
+    rec: dict[str, Any] = {"id": uuid.uuid4().hex[:12], "ts": time.time(), "client": client.name, "priority": client.priority,
            "requested_model": original.get("model"), "model": logical, "route": route_idx, "think": think,
            "backend": backend.name, "stream": streaming, "tools": len(body.get("tools") or []),
            "messages": len(body.get("messages") or []), "rewrite": rewritten, "warmup_saved": None}
@@ -186,7 +193,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
                             # stream it is a normal early close; before it, the client abandoned the answer.
                             outcome = "ok" if obs.done else "client_disconnected"
                     break
-                except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, asyncio.TimeoutError) as e:
+                except (TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as e:
                     if resp is not None and resp.prepared:
                         outcome = "backend_dropped"          # mid-stream: the client already has part of an answer
                         break
@@ -225,6 +232,7 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
                    prompt_tokens=usage.get("prompt_tokens"), cached_tokens=cached,
                    completion_tokens=usage.get("completion_tokens"), request=original)
         app[RECORDS].write(rec)
+    assert resp is not None, "every path through the retry loop sets a response (the last attempt always does)"
     return resp
 
 
@@ -296,7 +304,8 @@ def make_app(cfg: Config, health_interval: float = 2.0, config_path: str | None 
     app[RECORDS] = Records(cfg.records_dir, cfg.records_keep_days)
     app[HEALTH] = Health(cfg.backends, app[METRICS], interval=health_interval)
     app[GATES] = {n: PriorityGate(b.max_concurrency) for n, b in cfg.backends.items()}
-    app[WARMUP] = WarmupStore(cfg.warmup_dir, cfg.warmup_keep_per_client) if cfg.warmup_dir else None
+    if cfg.warmup_dir:
+        app[WARMUP] = WarmupStore(cfg.warmup_dir, cfg.warmup_keep_per_client)
 
     async def lifecycle(app: web.Application):
         # no total timeout: long generations are normal; connect timeout catches a dead backend quickly
