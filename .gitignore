@@ -7,3 +7,6 @@ records/
 .coverage
 .mypy_cache/
 .ruff_cache/
+infra/venv/
+infra/Pulumi.*.yaml
+.tools/

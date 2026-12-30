@@ -1,0 +1,2 @@
+pulumi>=3,<4
+pulumi-kubernetes>=4,<5

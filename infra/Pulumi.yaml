@@ -1,0 +1,5 @@
+name: llm-gateway
+description: LLM gateway on Kubernetes
+runtime:
+  name: python
+  options: {virtualenv: venv}
