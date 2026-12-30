@@ -103,6 +103,16 @@ def resolve_model(cfg: Config, requested: str | None) -> str | None:
     return None
 
 
+async def end_cut_off(request: web.Request, resp: web.StreamResponse, kind: str, message: str) -> None:
+    """The backend failed after part of the answer was sent, so the status can't change. Make sure the client notices:
+    a stream gets an error event (OpenAI SDKs raise on it); any other body has its connection closed before the end."""
+    if resp.headers.get("Content-Type", "").startswith("text/event-stream"):
+        with contextlib.suppress(ConnectionResetError):          # the client may be gone too
+            await resp.write(b"\n\ndata: " + json.dumps({"error": {"message": message, "type": kind}}).encode() + b"\n\n")
+    elif request.transport is not None:
+        request.transport.close()
+
+
 async def chat_completions(request: web.Request) -> web.StreamResponse:
     t_in = time.monotonic()
     app = request.app
@@ -201,10 +211,14 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
                         status = 504
                         resp = error(504, f"backend {target.name!r} sent nothing for {target.read_timeout_s:.0f} s",
                                      "backend_timeout")
+                    else:
+                        await end_cut_off(request, resp, outcome, f"backend {target.name!r} stopped mid-answer: silent for "
+                                                                  f"{target.read_timeout_s:.0f} s")
                     break
                 except (TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientPayloadError) as e:
                     if resp is not None and resp.prepared:
                         outcome = "backend_dropped"          # mid-stream: the client already has part of an answer
+                        await end_cut_off(request, resp, outcome, f"backend {target.name!r} dropped the connection mid-answer")
                         break
                     resp = None
                     app[HEALTH].mark_failed(target.name)

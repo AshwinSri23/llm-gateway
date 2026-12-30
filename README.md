@@ -79,7 +79,9 @@ server recover, then sends 20 more:
 | before | never answered (client gave up at 10 s) | 0 of 20 answered |
 | after | 504 after the timeout | **20 of 20 answered** |
 
-A backend that sends nothing for `read_timeout_s` (default 300) gets a 504 and frees its slot. A client that hangs up
+A backend that sends nothing for `read_timeout_s` (default 300) gets a 504 and frees its slot. If either
+kind of failure happens mid-answer, a stream ends with an error event, which OpenAI SDKs raise as an error, so a
+cut-off answer is never mistaken for a full one. A client that hangs up
 frees its slot at once. When `max_queue` requests (default 20) are already waiting, new ones get a 429 with
 `Retry-After`. Freezing the real model server (`docker pause`) with a 6 s limit gave a 504 at 6.0 s, and the next
 request after unfreezing took 0.5 s. `/metrics` adds `gw_in_flight` and `gw_queue_depth` per backend. The timeout limits silence, not total

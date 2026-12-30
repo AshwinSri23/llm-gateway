@@ -1,7 +1,9 @@
 """A backend that accepts a request and never answers must not block everyone behind it."""
 import asyncio
+import json
 
 import aiohttp
+import pytest
 from aiohttp import web
 
 from gateway.app import GATES, RECORDS, make_app
@@ -74,6 +76,8 @@ async def test_silence_mid_stream_ends_the_request_and_frees_the_slot(aiohttp_se
     text = await asyncio.wait_for(r.text(), 3)
     release.set()
     assert "hi" in text and "[DONE]" not in text
+    last = json.loads(text.strip().split("data: ")[-1])           # the client is told, so it can't mistake this for a full answer
+    assert last["error"]["type"] == "backend_timeout"
     assert gw.app[RECORDS].last(1)[0]["outcome"] == "backend_timeout"
     assert gw.app[GATES]["main"].in_flight == 0
 
@@ -115,3 +119,30 @@ async def test_client_closing_right_after_done_is_ok(aiohttp_server, tmp_path):
         await asyncio.sleep(0.3)
     release.set()
     assert gw.app[RECORDS].last(1)[0]["outcome"] == "ok"
+
+
+async def test_backend_dropping_mid_stream_tells_the_client(aiohttp_server, aiohttp_client, tmp_path):
+    backend, gw = await start(aiohttp_server, aiohttp_client, tmp_path)
+    backend.app["state"]["mode"] = "drop_mid_stream"
+    text = await (await gw.post("/v1/chat/completions", json=BODY)).text()
+    assert json.loads(text.strip().split("data: ")[-1])["error"]["type"] == "backend_dropped"
+    assert gw.app[RECORDS].last(1)[0]["outcome"] == "backend_dropped"
+
+
+async def test_a_cut_off_json_answer_fails_instead_of_ending_normally(aiohttp_server, aiohttp_client, tmp_path):
+    release = asyncio.Event()
+
+    async def chat(request):
+        resp = web.StreamResponse(headers={"Content-Type": "application/json"})
+        await resp.prepare(request)
+        await resp.write(b'{"choices": [')
+        await release.wait()
+        return resp
+
+    gw = await aiohttp_client(make_app(await one_backend(aiohttp_server, tmp_path, chat, read_timeout_s=0.3),
+                                       health_interval=0.05))
+    r = await gw.post("/v1/chat/completions", json=dict(BODY, stream=False))
+    with pytest.raises(aiohttp.ClientError):
+        await asyncio.wait_for(r.read(), 3)
+    release.set()
+    assert gw.app[RECORDS].last(1)[0]["outcome"] == "backend_timeout"
