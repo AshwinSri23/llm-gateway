@@ -20,7 +20,7 @@ jobs:
       - name: Scan the repo for secrets and unsafe Dockerfile settings
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with: {scan-type: fs, scan-ref: ., scanners: "secret,misconfig", severity: "HIGH,CRITICAL", exit-code: "1"}
-      - run: docker build -t llm-gateway:ci .
+      - run: docker build --pull -t llm-gateway:ci .
       - name: Scan the image for known vulnerabilities that have a fix
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with: {image-ref: "llm-gateway:ci", scanners: vuln, ignore-unfixed: "true", severity: "HIGH,CRITICAL", exit-code: "1"}

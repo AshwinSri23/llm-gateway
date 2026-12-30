@@ -10,3 +10,4 @@ records/
 infra/venv/
 infra/Pulumi.*.yaml
 .tools/
+.env

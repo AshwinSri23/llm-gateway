@@ -36,6 +36,13 @@ GW_KEY_DISCORD=... .venv/bin/python -m gateway --config config.yaml
 ```
 Point a client at `http://127.0.0.1:9000/v1` with model `default` and its client key as the API key.
 
+Or with Docker on Linux, restarting by itself after a crash or reboot:
+```bash
+cp config.example.yaml config.yaml          # then edit it
+echo "GW_KEY_DISCORD=..." > .env            # client keys, if you use them
+docker compose up -d
+```
+
 | endpoint | purpose |
 |---|---|
 | `POST /v1/chat/completions` | chat, streaming or not, passed through to the backend |
@@ -52,6 +59,16 @@ before its model is loaded (OVMS answers `/models` with an empty list and chat w
 "ready". Health now requires the backend's model to be listed, and a 404/503 before any streaming is retried once
 after waiting.
 
+## Result: cancelling a long request frees the model at once
+A client gives up 2 s into a long uncached prompt, then sends a short one. Before, the model finished reading the
+abandoned prompt first. Now a hang-up cancels the request on the model server too. Gemma 4 26B-A4B on the Arc 140V,
+3 alternating rounds (`experiments/cancel_check.py`), time to first token of the short request:
+
+| | median | all rounds |
+|---|---|---|
+| before | 10.48 s | 12.04, 9.95, 10.48 |
+| after | **0.56 s** | 0.46, 0.56, 0.63 |
+
 ## Result: a hung backend no longer blocks everyone
 A model server can accept a request and never answer while its health check still passes. With one slot, that request
 held the slot forever. `python -m experiments.hang_check` (fake backend, 3 s timeout) hangs one request, lets the
@@ -64,7 +81,8 @@ server recover, then sends 20 more:
 
 A backend that sends nothing for `read_timeout_s` (default 300) gets a 504 and frees its slot. A client that hangs up
 frees its slot at once. When `max_queue` requests (default 20) are already waiting, new ones get a 429 with
-`Retry-After`. `/metrics` adds `gw_in_flight` and `gw_queue_depth` per backend. The timeout limits silence, not total
+`Retry-After`. Freezing the real model server (`docker pause`) with a 6 s limit gave a 504 at 6.0 s, and the next
+request after unfreezing took 0.5 s. `/metrics` adds `gw_in_flight` and `gw_queue_depth` per backend. The timeout limits silence, not total
 time, so long streamed answers are fine; a non-streamed answer is silent until it is complete, so it must fit inside it.
 
 ## Result: one-day soak with real use (2026-10-05/06)
@@ -77,6 +95,26 @@ gateway issues, both fixed:
 - **Overhead spikes to 13-31 ms** on the first request after a restart and on requests that saved a warm-up file,
   from deep-copying ~60 KB requests and hashing/writing on the request path. The copy is gone and warm-up bookkeeping
   runs in a worker thread: overhead on real agent requests is now 0.2-0.3 ms.
+
+## Kubernetes demo: no failed requests during a rolling update
+Runs two gateway replicas and a fake model server on a local cluster; no GPU needed. Needs Docker,
+[kind](https://kind.sigs.k8s.io), kubectl and [Pulumi](https://www.pulumi.com).
+```bash
+docker build -t llm-gateway:1 . && docker tag llm-gateway:1 llm-gateway:2
+kind create cluster --name llm-gateway --config infra/kind.yaml
+kind load docker-image llm-gateway:1 llm-gateway:2 --name llm-gateway
+cd infra && python3 -m venv venv && venv/bin/pip install -r requirements.txt
+export PULUMI_BACKEND_URL=file://$HOME PULUMI_CONFIG_PASSPHRASE=     # local state, no account
+pulumi stack init dev && pulumi config set image llm-gateway:1 && pulumi up --yes
+(cd .. && .venv/bin/python scripts/load.py http://127.0.0.1:9080 --seconds 40 --rate 8) &
+sleep 4; pulumi config set image llm-gateway:2 && pulumi up --yes; wait
+kind delete cluster --name llm-gateway
+```
+Replacing every pod under load (8 requests/s for 40 s): **0 of 318 requests failed**. As a control, killing both
+gateway processes with `kill -9` under the same load failed 14 of 120, so the script does see dropped requests.
+
+Each replica has its own queue and limits, so N replicas can send N x `max_concurrency` requests to the model server.
+For a single GPU, run one replica.
 
 **Availability.** Backends are polled every 2 s and count as up only when their model is listed. A request for a
 backend that is down goes to its `fallback` backend if one is configured and up; otherwise it waits up to
