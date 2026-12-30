@@ -52,6 +52,21 @@ before its model is loaded (OVMS answers `/models` with an empty list and chat w
 "ready". Health now requires the backend's model to be listed, and a 404/503 before any streaming is retried once
 after waiting.
 
+## Result: a hung backend no longer blocks everyone
+A model server can accept a request and never answer while its health check still passes. With one slot, that request
+held the slot forever. `python -m experiments.hang_check` (fake backend, 3 s timeout) hangs one request, lets the
+server recover, then sends 20 more:
+
+| | hung request | next 20 |
+|---|---|---|
+| before | never answered (client gave up at 10 s) | 0 of 20 answered |
+| after | 504 after the timeout | **20 of 20 answered** |
+
+A backend that sends nothing for `read_timeout_s` (default 300) gets a 504 and frees its slot. A client that hangs up
+frees its slot at once. When `max_queue` requests (default 20) are already waiting, new ones get a 429 with
+`Retry-After`. `/metrics` adds `gw_in_flight` and `gw_queue_depth` per backend. The timeout limits silence, not total
+time, so long streamed answers are fine; a non-streamed answer is silent until it is complete, so it must fit inside it.
+
 ## Result: one-day soak with real use (2026-10-05/06)
 Hermes on Discord and the CLI ran through the gateway for ~23 hours, including two model-server restarts, a backend
 swap to llama.cpp and back, and several gateway deploys. No request failed because of a backend. The soak found two

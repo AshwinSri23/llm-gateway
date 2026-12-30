@@ -23,4 +23,6 @@ class Metrics:
                                     buckets=LATENCY, registry=r)
         self.fallbacks = Counter("gw_fallbacks", "Requests sent to a fallback backend", ("from_backend", "to_backend"),
                                  registry=r)
+        self.in_flight = Gauge("gw_in_flight", "Requests a backend is working on now", ("backend",), registry=r)
+        self.queue_depth = Gauge("gw_queue_depth", "Requests waiting for a backend slot", ("backend",), registry=r)
         self.backend_up = Gauge("gw_backend_up", "1 if the backend passed its health checks", ("backend",), registry=r)
