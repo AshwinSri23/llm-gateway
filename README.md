@@ -134,6 +134,11 @@ client. A model server's warm-up can pre-load that folder at start and daily, so
 even after the agent's skills or toolsets change. After a restart, a new Hermes session started in 1.7 s instead of
 ~20 s.
 
+**Empty answers.** Some model servers drop a tool call they can't parse, so the client gets nothing even though the
+model generated tokens. The gateway passes the answer on unchanged but records it as `empty_answer`, logs a warning and
+counts it in `gw_requests_total{outcome="empty_answer"}`. Seen with Gemma 4 on OVMS: `call:name(...)` instead of
+`call:name{...}`.
+
 **Replay.** `python -m gateway.replay records/<day>.jsonl --key <client key>` resends recorded requests through the
 gateway and summarises time to first token, so a configuration change is judged on real traffic.
 

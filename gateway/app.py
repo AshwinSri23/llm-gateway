@@ -236,6 +236,10 @@ async def chat_completions(request: web.Request) -> web.StreamResponse:
         raise
     finally:
         obs.finish()
+        if outcome == "ok" and obs.empty:
+            outcome = "empty_answer"       # passed through unchanged, but not logged as a success
+            log.warning("empty answer from %s for client %s: %s tokens generated, no text or tool call reached the client",
+                        rec["backend"], client.name, obs.usage["completion_tokens"])
         labels = (client.name, logical, rec["backend"])     # the backend that answered, which may be the fallback
         t_end = time.monotonic()
         if warm_job is not None:
