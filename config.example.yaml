@@ -6,6 +6,9 @@ backends:
     url: http://127.0.0.1:8000/v3        # OVMS (any OpenAI-compatible server works)
     model: gemma-4-26b-a4b               # the backend's own model name
     max_concurrency: 1                   # one GPU: one request at a time, the rest wait interactive-first
+    read_timeout_s: 300                  # longest silence allowed, before the first byte or between chunks. Must be
+                                         # longer than the slowest prompt read, or non-streamed answer
+    max_queue: 20                        # requests allowed to wait; more get a 429 with Retry-After
     # fallback: cloud                    # optional: another backend to use while this one is down
 
 # Logical names clients ask for. Swapping the served model is a change here, not in every client.

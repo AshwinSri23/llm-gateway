@@ -1,0 +1,18 @@
+# Run the gateway in front of a model server on this machine:  cp config.example.yaml config.yaml && docker compose up -d
+# It uses the host's network, so 127.0.0.1 in config.yaml means this machine (Linux). Client keys (GW_KEY_*) go in .env.
+services:
+  gateway:
+    build: .
+    image: llm-gateway:local
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 75s          # let answers in progress finish
+    env_file: [{path: .env, required: false}]
+    volumes:
+      - ${GW_CONFIG:-./config.yaml}:/etc/gateway/config.yaml:ro
+      - data:/data                  # request records and the warm-up set
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

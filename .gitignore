@@ -4,3 +4,10 @@ __pycache__/
 .pytest_cache/
 config.yaml
 records/
+.coverage
+.mypy_cache/
+.ruff_cache/
+infra/venv/
+infra/Pulumi.*.yaml
+.tools/
+.env

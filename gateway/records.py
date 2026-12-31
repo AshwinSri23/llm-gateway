@@ -13,13 +13,13 @@ class Records:
         self.dir = Path(directory)
         self.keep_days = keep_days
         self.dir.mkdir(parents=True, exist_ok=True)
-        self._day = None
+        self._day: dt.date | None = None
 
     def _path(self, day: dt.date) -> Path:
         return self.dir / f"{day.isoformat()}.jsonl"
 
     def write(self, record: dict) -> None:
-        today = dt.datetime.now(dt.timezone.utc).date()
+        today = dt.datetime.now(dt.UTC).date()
         if today != self._day:
             self._day = today
             self.prune(today)

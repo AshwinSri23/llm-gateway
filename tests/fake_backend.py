@@ -10,7 +10,7 @@ from aiohttp import web
 def make_backend(model: str = "real-model", delay: float = 0.0, also: tuple[str, ...] = ()) -> web.Application:
     app = web.Application()
     app["seen"] = []          # request bodies received
-    app["state"] = {"mode": "ok"}   # ok | error500 | drop_mid_stream | models_down | down | loading
+    app["state"] = {"mode": "ok"}   # ok | error500 | drop_mid_stream | models_down | down | loading | hang
 
     async def models(request):
         if app["state"]["mode"] in ("models_down", "down"):
@@ -25,8 +25,10 @@ def make_backend(model: str = "real-model", delay: float = 0.0, also: tuple[str,
             request.transport.close()
             return web.Response()
         if app["state"]["mode"] == "loading":
-            return web.json_response({"error": {"message": f"Model with requested name is not found"}}, status=404)
+            return web.json_response({"error": {"message": "Model with requested name is not found"}}, status=404)
         app["seen"].append(body)
+        if app["state"]["mode"] == "hang":            # accepts the request, never answers; /models still looks healthy
+            await asyncio.sleep(3600)
         if app["state"]["mode"] == "error500":
             return web.json_response({"error": {"message": "boom"}}, status=500)
         usage = {"prompt_tokens": 120, "completion_tokens": 3, "total_tokens": 123,
@@ -51,3 +53,7 @@ def make_backend(model: str = "real-model", delay: float = 0.0, also: tuple[str,
     app.router.add_get("/v3/models", models)
     app.router.add_post("/v3/chat/completions", chat)
     return app
+
+
+if __name__ == "__main__":      # python -m tests.fake_backend   (used by the Kubernetes demo; no GPU needed)
+    web.run_app(make_backend(delay=0.2), host="0.0.0.0", port=8000, print=None)

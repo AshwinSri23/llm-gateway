@@ -13,6 +13,7 @@ class StreamObserver:
         self.first_token_at: float | None = None
         self.usage: dict = {}
         self.done = False                  # saw the end of the stream ([DONE]); the answer is complete
+        self.answered = False              # the client got something: text, reasoning, a tool call
         self._buf = b""
         self._body = bytearray()
 
@@ -39,6 +40,7 @@ class StreamObserver:
         except ValueError:
             return
         self.usage = d.get("usage") or self.usage
+        self._look_for_answer(d, "delta")
         if self.first_token_at is None:
             for ch in d.get("choices") or []:
                 delta = ch.get("delta") or {}
@@ -46,12 +48,23 @@ class StreamObserver:
                     self.first_token_at = time.monotonic()
                     break
 
+    def _look_for_answer(self, d: dict, part: str) -> None:
+        self.answered = self.answered or any(v for ch in d.get("choices") or [] for k, v in (ch.get(part) or {}).items()
+                                             if k != "role")
+
+    @property
+    def empty(self) -> bool:
+        """The model generated tokens but none reached the client, e.g. the server dropped a tool call it couldn't parse."""
+        return not self.answered and bool(self.usage.get("completion_tokens"))
+
     def finish(self) -> None:
         if self.streaming:
             if self._buf.strip():
                 self._line(self._buf.strip())
             return
         try:
-            self.usage = json.loads(bytes(self._body)).get("usage") or {}
+            d = json.loads(bytes(self._body))
+            self.usage = d.get("usage") or {}
+            self._look_for_answer(d, "message")
         except ValueError:
             self.usage = {}

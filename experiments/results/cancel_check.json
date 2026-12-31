@@ -1,0 +1,1 @@
+{"model": "gemma-4-26b-a4b int4, OVMS, Arc 140V", "date": "2026-12-30", "cancel_after_s": 2, "next_request_first_token_s": {"old": [12.04, 9.95, 10.48], "new": [0.46, 0.56, 0.63]}}

@@ -66,7 +66,7 @@ class Health:
         try:
             await asyncio.wait_for(self._up[name].wait(), timeout)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
     async def poll_once(self, session: aiohttp.ClientSession) -> None:
@@ -79,7 +79,7 @@ class Health:
                     ids = {m.get("id") for m in (await r.json(content_type=None)).get("data") or []} \
                         if r.status == 200 else set()
                     self.observe(b.name, b.model in ids)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+            except (TimeoutError, aiohttp.ClientError, ValueError, AttributeError):
                 self.observe(b.name, False)
         await asyncio.gather(*(one(b) for b in backends.values()))
 

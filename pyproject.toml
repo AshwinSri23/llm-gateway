@@ -1,0 +1,34 @@
+[project]
+name = "llm-gateway"
+version = "0.1.0"
+description = "OpenAI-compatible gateway for personal agents: routing, cache-aware prompt rewriting, queueing, metrics"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# Bugs and async mistakes (F, B, ASYNC), import order (I), modern syntax (UP). Not style-for-style's-sake.
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+# Long lines and one-line `a; b` are this codebase's compact style, not bugs.
+ignore = ["E501", "E701", "E702", "E731"]
+
+[tool.mypy]
+files = ["gateway", "experiments"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+
+[tool.coverage.run]
+source = ["gateway"]
+
+[tool.ruff.lint.per-file-ignores]
+# Setup/teardown calls (curl, reading a trace) run outside the timed section of these scripts.
+"experiments/*" = ["ASYNC221", "ASYNC240"]
+# wait_up(name, timeout) is a deliberate public signature; asyncio.wait_for inside it is fine.
+"gateway/health.py" = ["ASYNC109"]

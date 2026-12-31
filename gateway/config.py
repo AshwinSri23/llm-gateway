@@ -23,6 +23,8 @@ class Backend:
     api_key: str | None = None    # read from api_key_env, never written in the file
     max_concurrency: int = 1      # requests in flight at once; more wait in the priority queue
     fallback: str | None = None   # backend to use while this one is down (None = wait for it to come back)
+    read_timeout_s: float = 300.0 # longest silence allowed, before the first byte or between chunks
+    max_queue: int = 20           # requests allowed to wait for a slot; more are refused with 429
 
 
 @dataclass(frozen=True)
@@ -108,7 +110,8 @@ def parse(raw: dict) -> Config:
     try:
         host, port = str(raw.get("listen", "127.0.0.1:9000")).rsplit(":", 1)
         backends = {n: Backend(n, b["url"].rstrip("/"), b["model"], _env(b.get("api_key_env")),
-                               int(b.get("max_concurrency", 1)), b.get("fallback"))
+                               int(b.get("max_concurrency", 1)), b.get("fallback"),
+                               float(b.get("read_timeout_s", 300)), int(b.get("max_queue", 20)))
                     for n, b in (raw.get("backends") or {}).items()}
         models = {n: _model(n, m) for n, m in (raw.get("models") or {n: n for n in backends}).items()}
         rewrites = {n: RewriteProfile(n, tuple(re.compile(p, re.M) for p in r.get("volatile_tail") or ()))
@@ -131,6 +134,8 @@ def parse(raw: dict) -> Config:
     for b in cfg.backends.values():
         if b.max_concurrency < 1:
             raise ConfigError(f"backend {b.name!r}: max_concurrency must be at least 1")
+        if b.read_timeout_s <= 0 or b.max_queue < 0:
+            raise ConfigError(f"backend {b.name!r}: read_timeout_s must be above 0 and max_queue at least 0")
         if b.fallback is not None and (b.fallback not in cfg.backends or b.fallback == b.name):
             raise ConfigError(f"backend {b.name!r}: fallback must be another configured backend")
     for m in cfg.models.values():

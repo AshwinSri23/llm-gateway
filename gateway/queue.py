@@ -10,9 +10,13 @@ import itertools
 RANK = {"interactive": 0, "background": 1}
 
 
+class QueueFull(Exception):
+    pass
+
+
 class PriorityGate:
-    def __init__(self, slots: int) -> None:
-        self.slots = slots
+    def __init__(self, slots: int, max_queue: int = 20) -> None:
+        self.slots, self.max_queue = slots, max_queue
         self.in_flight = 0
         self._waiters: list[tuple[int, int, asyncio.Future]] = []
         self._seq = itertools.count()
@@ -25,6 +29,8 @@ class PriorityGate:
         if self.in_flight < self.slots and not self.waiting:
             self.in_flight += 1
             return
+        if self.waiting >= self.max_queue:
+            raise QueueFull
         fut = asyncio.get_running_loop().create_future()
         heapq.heappush(self._waiters, (RANK[priority], next(self._seq), fut))
         try:
